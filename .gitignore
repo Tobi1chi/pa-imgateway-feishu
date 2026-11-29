@@ -1,0 +1,7 @@
+node_modules/
+*.log
+.tmp/
+lib/
+config.json
+feishu.sqlite*
+files/
