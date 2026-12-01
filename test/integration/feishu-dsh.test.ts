@@ -9,7 +9,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { test, type TestContext } from "node:test";
 import { promisify } from "node:util";
 import { APP_ID, FAKE_SECRET, FakeFeishu, envelope, message } from "../fake-feishu/server.ts";
-import { fakeModel, FINAL_DRAFT, FIRST_DRAFT, wireText } from "./model.ts";
+import { fakeModel, wireText } from "./model.ts";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const host = resolve(root, process.env.PA_TEST_HOST ?? "../gateway");
@@ -131,7 +131,6 @@ async function environment(t: TestContext) {
 - id: pa-imgateway
   config:
     dataDir: ${json(data)}
-    relay: { streaming: auto, streamFirstMs: 110, streamEveryMs: 150 }
     approval: { timeoutMs: 10000 }
 - insert:
     - id: pa-feishu-integration-tool
@@ -199,7 +198,7 @@ async function environment(t: TestContext) {
   return { boot, connected, status, configure, wait, model, server, pair, find, say, published, click };
 }
 
-test("真实 DSH 配置补齐、CLI 配对、文字气泡、流式卡片定稿、图片进模型", { timeout: 40_000 }, async t => {
+test("真实 DSH 配置补齐、CLI 配对、文字气泡、正文不转发、图片进模型", { timeout: 40_000 }, async t => {
   const env = await environment(t);
   const missing = await env.boot();
   await env.wait(async () => /通道网关正在运行[\s\S]*feishu\s+未配置[\s\S]*config\.json/.test(await env.status()),
@@ -214,15 +213,6 @@ test("真实 DSH 配置补齐、CLI 配对、文字气泡、流式卡片定稿�
   await env.say("om_short", "今天怎么样");
   assert.equal((await env.find("收到 今天怎么样")).type, "text");
 
-  await env.say("om_stream", "给我流式交付清单");
-  const draft = await env.find("交付清单");
-  assert.equal(draft.type, "interactive");
-  assert.ok(text(draft).startsWith(FIRST_DRAFT));
-  assert.equal(JSON.parse(draft.content).config.update_multi, true);
-  await env.wait(() => text(draft) === FINAL_DRAFT, "流式卡片未在同一条消息上显示定稿");
-  assert.ok(draft.editCount >= 1);
-  assert.equal(env.published().filter(item => text(item).includes("交付清单")).length, 1);
-
   env.server.resources.set("img_integration", {
     // Same 2x2 PNG fixture as the host conformance driver.
     body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGP4z8DAAMIM/4EAAB/uBfsL2WiLAAAAAElFTkSuQmCC", "base64"),
@@ -233,6 +223,7 @@ test("真实 DSH 配置补齐、CLI 配对、文字气泡、流式卡片定稿�
     m.content.some(block => block.type === "image_url" && block.image_url?.url.startsWith("data:image/png;base64,")))),
   "模型请求缺少内联 PNG");
   await env.find("看到了图片");
+  assert(env.published().every(item => !text(item).includes("正文留在网页")));
   assert.deepEqual(await app.stop(), [0, null]);
 });
 
